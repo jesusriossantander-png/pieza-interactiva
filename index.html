@@ -164,7 +164,7 @@ body.mobile .toast{top:56px}
     <li><span class="g">pinza</span><span>Con la pinza hecha, <b>acerca o aleja la mano</b> de la cámara: la pieza se acerca o se aleja.</span></li>
     <li><span class="g">2 pinzas</span><span>Pinza con las dos manos y sepáralas o júntalas: <b>zoom</b>.</span></li>
     <li><span class="g">2 palmas</span><span>Las dos manos abiertas 1 s: <b>despiece</b>.</span></li>
-    <li><span class="g">puño</span><span>Puño cerrado 1 s: <b>reiniciar</b>.</span></li>
+    <li><span class="g">puño</span><span>Cierra la mano: <b>agarras toda la pieza</b>. Muévela, gira la muñeca para girarla, acércala o aléjala. Abre la mano para soltarla.</span></li>
     <li><span class="g">botón</span><span>Pon el cursor sobre un botón y haz pinza.</span></li>
   </ul>
   <div class="mouse">Ratón: arrastra piezas · arrastra el fondo para girar · rueda para zoom · clic derecho para girar siempre.</div>
@@ -304,10 +304,12 @@ function lathe(profile, seg = 96){
    Parts
    ===================================================================== */
 const P = {};
+const root = new THREE.Group(); scene.add(root);          // toda la pieza: se mueve entera al agarrarla
+const rootT = new THREE.Vector3();                           // posición objetivo de la pieza
 const proxies = [];
 const proxyMat = new THREE.MeshBasicMaterial({ visible: false });
 function makePart(key, name, desc, movable){
-  const group = new THREE.Group(); scene.add(group);
+  const group = new THREE.Group(); root.add(group);
   P[key] = { key, name, desc, movable, group, mats: new Set(), hl: -1 };
   return P[key];
 }
@@ -346,7 +348,7 @@ const steel = (color, metalness, roughness) => new THREE.MeshStandardMaterial({ 
   addProxy(part, 82, 0, 268, { clippable: true });
 
   const blob = new THREE.Mesh(new THREE.PlaneGeometry(420, 420), new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false }));
-  blob.rotation.x = -Math.PI / 2; blob.position.y = 0.5; scene.add(blob);
+  blob.rotation.x = -Math.PI / 2; blob.position.y = 0.5; root.add(blob);
 }
 
 /* ---- spider: 3-arm guide with hub (fixed, inside the sleeve) ---- */
@@ -459,13 +461,13 @@ function updateParts(){
 const easeOut = t => 1 - Math.pow(1 - t, 3);
 function updateSection(dt){
   S.sectionT = clamp(S.sectionT + (S.section ? dt : -dt) * 2.2, 0, 1);
-  const d = new THREE.Vector3(camera.position.x, 0, camera.position.z).normalize();
+  const d = new THREE.Vector3(camera.position.x - root.position.x, 0, camera.position.z - root.position.z).normalize();
   const c = Math.SQRT1_2;
   const a = new THREE.Vector3(d.x * c - d.z * c, 0, d.x * c + d.z * c);
   const b = new THREE.Vector3(d.x * c + d.z * c, 0, -d.x * c + d.z * c);
   clipA.normal.set(-a.x, 0, -a.z); clipB.normal.set(-b.x, 0, -b.z);
   const k = S.sectionT > 0.001 ? (1 - easeOut(S.sectionT)) * 120 : 1e6;
-  clipA.constant = clipB.constant = k;
+  clipA.constant = k - clipA.normal.dot(root.position); clipB.constant = k - clipB.normal.dot(root.position);
   const showCaps = S.sectionT > 0.001;
   for (const m of caps) m.visible = showCaps;
 }
@@ -487,6 +489,7 @@ function updateCamera(dt, now){
   const k = 1 - Math.exp(-dt * 9);
   view.yaw += (view.tYaw - view.yaw) * k; view.pitch += (view.tPitch - view.pitch) * k;
   view.dist += (view.tDist - view.dist) * k; view.ty += (view.tTy - view.ty) * k;
+  root.position.lerp(rootT, 1 - Math.exp(-dt * 14));
   const cp = Math.cos(view.pitch);
   camera.position.set(Math.sin(view.yaw) * cp * view.dist, view.ty + Math.sin(view.pitch) * view.dist, Math.cos(view.yaw) * cp * view.dist);
   camera.lookAt(0, view.ty, 0);
@@ -509,7 +512,7 @@ const isMovable = k => k === 'rod' || k === 'valve' || k === 'cage';
 function toScreen(v){ const p = v.clone().project(camera); return { x: (p.x + 1) / 2 * innerWidth, y: (1 - p.y) / 2 * innerHeight }; }
 function screenAxis(k){
   const y = k === 'rod' ? S.rodY + 300 : k === 'valve' ? S.valveY + 50 : S.valveY + CAGE_ON_VALVE + S.cageGap + 25;
-  const a = toScreen(new THREE.Vector3(0, y, 0)), b = toScreen(new THREE.Vector3(0, y + 100, 0));
+  const a = toScreen(new THREE.Vector3(0, y, 0).add(root.position)), b = toScreen(new THREE.Vector3(0, y + 100, 0).add(root.position));
   const vx = b.x - a.x, vy = b.y - a.y, len = Math.hypot(vx, vy);
   if (len < 10) return { x: 0, y: -1, ppu: innerHeight / (view.dist * 0.6) };
   return { x: vx / len, y: vy / len, ppu: len / 100 };
@@ -623,7 +626,7 @@ function applyViewMode(){
 function cycleView(){ S.viewMode = VIEW_MODES[(VIEW_MODES.indexOf(S.viewMode) + 1) % 3]; applyViewMode(); }
 function resetAll(){
   if (S.explode) toggleExplode();
-  view.tYaw = 0.55; view.tPitch = 0.34; frameTargets(); toast('Vista reiniciada');
+  view.tYaw = 0.55; view.tPitch = 0.34; rootT.set(0, 0, 0); frameTargets(); toast('Vista reiniciada');
 }
 $('#bExplode').addEventListener('click', toggleExplode);
 $('#bSection').addEventListener('click', toggleSection);
@@ -848,7 +851,36 @@ function updateHand(h){
   p.x = h.fx.next(sx, tn); p.y = h.fy.next(sy, tn);
   const tips = [8, 12, 16, 20], pips = [6, 10, 14, 18], mcps = [5, 9, 13, 17];
   h.open = tips.every((t, k) => d2(0, t) > d2(0, pips[k]) * 1.2) && pr > 0.7;
-  h.fist = tips.every((t, k) => d2(0, t) < d2(0, mcps[k]) * 1.1) && !h.pinch;
+  const curled = tips.every((t, k) => d2(0, t) < d2(0, mcps[k]) * 1.15);
+  h.fistOn = curled ? (h.fistOn || 0) + 1 : 0; h.fistOff = curled ? 0 : (h.fistOff || 0) + 1;
+  const [gx0, gy0] = camToScreen(lm[9].x, lm[9].y);
+  h.gfx ??= new OneEuro(1.2, 0.01); h.gfy ??= new OneEuro(1.2, 0.01);
+  const gx = h.gfx.next(gx0, tn), gy = h.gfy.next(gy0, tn);
+  const roll = Math.atan2(lm[9].y - lm[0].y, (lm[9].x - lm[0].x) * ar) * (mirror ? -1 : 1);
+  if (!h.grab && h.fistOn >= 2) {
+    // puño cerrado = agarrar TODA la pieza
+    if (p.down) pointerUp(p);
+    h.pinch = false; h.on = 0; h.grab = true;
+    h.g = { x: gx, y: gy, off: rootT.clone(), yaw: view.tYaw, roll, size, dist: view.tDist, depthOn: false, rollOn: false };
+  } else if (h.grab && h.fistOff >= 3) h.grab = false;
+  p.grabbing = !!h.grab; h.fist = !!h.grab;
+  if (h.grab) {
+    S.lastInteract = performance.now();
+    const g = h.g, wpp = 2 * view.dist * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / innerHeight;
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+    rootT.copy(g.off).addScaledVector(right, (gx - g.x) * wpp).addScaledVector(up, -(gy - g.y) * wpp);
+    rootT.clampLength(0, 900);
+    // girar la muñeca = girar la pieza
+    let dr = roll - g.roll; dr = Math.atan2(Math.sin(dr), Math.cos(dr));
+    if (!g.rollOn && Math.abs(dr) > 0.22) { g.rollOn = true; g.roll = roll; g.yaw = view.tYaw; }
+    else if (g.rollOn) view.tYaw = g.yaw + dr * 1.6;
+    // acercar / alejar el puño = acercar / alejar la pieza
+    const r = size / g.size;
+    if (!g.depthOn && Math.abs(r - 1) > 0.15) { g.depthOn = true; g.size = size; g.dist = view.tDist; }
+    else if (g.depthOn) view.tDist = clamp(g.dist / Math.pow(r, 1.8), DIST_MIN, DIST_MAX);
+    h.gx = gx; h.gy = gy;
+    return;
+  }
   if (h.pinch && !p.down) pointerDown(p);
   else if (h.pinch) pointerMove(p);
   else if (p.down) pointerUp(p);
@@ -873,15 +905,11 @@ function gestures(now){
     G.palms ??= now;
     if (now - G.palms > 1000 && now > G.cool) { toggleExplode(); G.cool = now + 1800; G.palms = null; }
   } else G.palms = null;
-  for (const h of hs) {
-    if (h.fist && !h.ptr.down) { h.fistT ??= now; if (now - h.fistT > 1200 && now > G.cool) { resetAll(); G.cool = now + 1800; h.fistT = null; } }
-    else h.fistT = null;
-  }
 }
 function hoverPass(){
   for (const b of document.querySelectorAll('.tool.hand-hover')) b.classList.remove('hand-hover');
   for (const p of pointers.values()) {
-    if (p.down) { p.hover = null; continue; }
+    if (p.down || p.grabbing) { p.hover = null; p.onButton = false; continue; }
     if (p.isHand) { const b = buttonAt(p.x, p.y); if (b) { b.classList.add('hand-hover'); p.hover = null; p.onButton = true; continue; } }
     p.onButton = false;
     p.hover = (p.isHand || p.active) ? pick(p.x, p.y) : null;
@@ -904,6 +932,11 @@ function drawOverlay(now){
       octx.stroke(); octx.fillStyle = 'rgba(255,255,255,.85)';
       for (const p of pts) { octx.beginPath(); octx.arc(p[0], p[1], 2.6, 0, Math.PI * 2); octx.fill(); }
     }
+    if (h.grab) {   // marca de agarre en la palma
+      octx.lineWidth = 4; octx.strokeStyle = '#f3a43b'; octx.fillStyle = 'rgba(243,164,59,.28)';
+      octx.beginPath(); octx.arc(h.gx, h.gy, 30, 0, Math.PI * 2); octx.fill(); octx.stroke();
+      continue;
+    }
     const p = h.ptr, hot = p.mode === 'part';
     const col = hot ? '#f3a43b' : '#ffffff';
     octx.lineWidth = 3; octx.strokeStyle = col; octx.fillStyle = col;
@@ -911,7 +944,7 @@ function drawOverlay(now){
     if (h.pinch) octx.fill(); else octx.stroke();
     const c = map ? map(h.lm[9].x, h.lm[9].y) : [p.x, p.y + 50];
     if (G.palms) arc(c[0], c[1], 30, (now - G.palms) / 1000, '#f3a43b');
-    if (h.fistT) arc(c[0], c[1], 30, (now - h.fistT) / 1200, '#63d394');
+
   }
 }
 
@@ -994,7 +1027,7 @@ async function begin(withCamera){
 $('#btnStart').addEventListener('click', () => begin(true));
 $('#btnMouse').addEventListener('click', () => begin(false));
 if (MOBILE) {
-  $('#start p').textContent = 'Apoya el celular con la cámara trasera mirando a tus manos. Junta pulgar e índice sobre el vástago o la jaula para moverlos.';
+  $('#start p').textContent = 'Apoya el celular con la cámara trasera mirando a tus manos. Junta pulgar e índice sobre el vástago o la jaula para moverlos. Cierra el puño para agarrar toda la pieza y llevarla a donde quieras.';
   $('#btnMouse').textContent = 'Solo táctil';
   $('#bViewLbl').parentElement.style.display = 'none';
   $('#bAuto').style.display = 'none';
@@ -1008,7 +1041,7 @@ if (params.get('start') === '1') begin(true);
 let offlineReady = false;
 if ('serviceWorker' in navigator && !params.has('src')) {
   navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(async () => {
-    const c = await caches.open('pieza-v3');
+    const c = await caches.open('pieza-v4');
     const need = [new URL('index.html', location.href).pathname, `${MP_URL}/vision_bundle.mjs`, `${MP_URL}/wasm/vision_wasm_internal.js`, `${MP_URL}/wasm/vision_wasm_internal.wasm`, HAND_MODEL,
       `${window.__LIB}cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js`, `${window.__LIB}cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/environments/RoomEnvironment.js`, `${window.__LIB}cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/utils/BufferGeometryUtils.js`];
     for (const u of need) if (!(await c.match(u))) { try { const r = await fetch(u); if (r.ok) await c.put(u, r); } catch {} }
@@ -1016,7 +1049,7 @@ if ('serviceWorker' in navigator && !params.has('src')) {
     if (offlineReady && MOBILE) toast('Guardada en el celular: ya funciona sin cable');
   }).catch(() => {});
 }
-window.__pieza = { S, P, view, hands, pointers };
+window.__pieza = { S, P, view, hands, pointers, root, rootT };
 </script>
 </body>
 </html>

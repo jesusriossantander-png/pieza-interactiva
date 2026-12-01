@@ -1,5 +1,5 @@
 // Guarda la app en el celular para que funcione sin cable después de la primera carga.
-const CACHE = 'pieza-v3';
+const CACHE = 'pieza-v4';
 const LIB_HOSTS = ['cdn.jsdelivr.net', 'storage.googleapis.com'];
 self.addEventListener('install', e => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
